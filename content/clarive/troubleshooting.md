@@ -65,6 +65,31 @@ db.reserve_objects.deleteOne({
 > [!CAUTION]
 > Evitar borrar usando `deleteMany` o por criterios demasiado amplios.
 
+## Liberar un Objeto GeneXus Reservado
+
+Cuando un tópico (por ejemplo, una Historia de Usuario) arma su revisión GeneXus, Clarive reserva los objetos que incluye para que otro tópico no los tome. Esas reservas **no** están en `reserve_objects`, sino en **`genexus_reserves`**. Si el tópico se finaliza y la reserva queda colgada, nadie puede volver a reservar el objeto.
+
+Cada documento guarda `name`, `type`, `acronym`, `id_revision` (`GenexusRevision-N`), `repo_id`, `topic_mid` y `created_at` (epoch en ms).
+
+Buscar la reserva del objeto:
+```javascript
+db.genexus_reserves.find({ name: "MIPROC01" }).pretty()
+```
+
+Antes de borrar, verificar que:
+- el `topic_mid` corresponda a un tópico finalizado o cancelado;
+- ninguna otra revisión abierta incluya el objeto;
+- el fuente ya esté en producción (objeto consolidado en la revisión y build terminado sin errores).
+
+Borrar solo esa reserva y comprobar:
+```javascript
+db.genexus_reserves.deleteOne({ _id: ObjectId("<_id de la reserva>") })
+db.genexus_reserves.find({ name: "MIPROC01" }).count()   // debe dar 0
+```
+
+> [!WARNING]
+> No borrar los CIs `iseries_object` para "liberar" un objeto: hay uno por librería y entorno, y son el inventario de lo compilado, no duplicados.
+
 ## Comandos del SO útiles
 
 - Obtener más info de un proceso colgado por su PID (archivos abiertos): 
