@@ -57,9 +57,26 @@ Guía de referencia rápida para diagnosticar y solucionar los errores más habi
 | Error | Causa | Solución |
 |---|---|---|
 | La variable llega vacía al job | La variable fue marcada como **Protected** pero el job está corriendo en un branch no protegido. | Proteger la rama en **Settings > Repository > Protected branches** o desmarcar la casilla *Protected* en la variable. |
+| La variable protected sigue vacía después de proteger la rama | El pipeline se creó **antes** de proteger la rama y se usó **Retry**. La protección se fija al crear el pipeline. | Correr un pipeline nuevo: **Run pipeline** o un push (`git commit --allow-empty`). |
+| La variable llega vacía en un pipeline de merge request | Los refs `refs/merge-requests/...` no son protegidos. | Que el job con secretos corra en el pipeline de la rama, no en el de MR. |
+| La variable con environment scope llega vacía | El job no declara `environment:`, o el nombre no coincide con el scope. | Agregar `environment: { name: <entorno>, action: prepare }` al job. |
+| Un secreto con `$` llega cortado | *Expand variable reference* interpreta el `$` como otra variable. | Desmarcar *Expand variable reference* en la variable (`raw: true` por API). |
 | `This variable cannot be masked` al guardar en la UI | El valor de la variable contiene caracteres no soportados para el enmascarado (saltos de línea o menos de 8 caracteres). | Codificar el secreto en Base64 o almacenarlo como una variable de tipo **File**. |
 | `413 Request Entity Too Large` al subir artefactos | El archivo de artefactos supera el límite máximo configurado en la instancia de GitLab. | Aumentar el límite en **Admin > Settings > CI/CD > Maximum artifacts size** o filtrar archivos innecesarios con `exclude:`. |
 | El cache no se restaura entre builds | Los jobs se ejecutaron en dos runners físicos distintos sin cache distribuido en S3. | Configurar almacenamiento distribuido S3/MinIO en `[runners.cache]` del `config.toml` de los runners. |
+
+---
+
+## Jobs que Fallan sin Mensaje y Deploys en Gris
+
+| Síntoma | Causa | Solución |
+|---|---|---|
+| El job termina en error justo después de una asignación, sin mensaje | GitLab corre los scripts con `set -eo pipefail`. Un `x=$(grep ... \| cut ...)` sin coincidencias devuelve 1 y mata el job. | `x=$(grep ... \| cut ... \|\| true)`, o `grep -c` cuando importa la cantidad. |
+| `sed -i "s/{CLAVE}/$VALOR/"` deja un valor roto | El valor tiene `/`, `&` o `\`, que `sed` interpreta. | Escapar el valor antes, o usar otra herramienta para reemplazar. Ver [config por entorno y placeholders](/article/gitlab/19-config-por-entorno-y-placeholders/). |
+| Un deploy manual aparece en gris (*skipped*) | Necesita un build manual que no se corrió. | Correr el build, o no ofrecer el par build/deploy manual cuando no hubo cambios. Ver [rules y needs](/article/gitlab/04-rules-workflow-y-needs/). |
+| `'deploy' job needs 'build' job, but 'build' is not in any previous stage` | Las `rules` excluyeron el job del que depende. | `needs: [{ job: build, optional: true }]`. |
+| Se lanzó con *Run pipeline* y corrió el job equivocado | Una variable del pipeline pisó la variable homónima del job. | Renombrar la variable de selección. |
+| El pod sigue con la imagen vieja después del deploy | Mismo tag (`latest`, nombre de rama) y `imagePullPolicy: IfNotPresent`. | Tags inmutables (SHA o `HEAD^{tree}`), o `imagePullPolicy: Always` + `kubectl rollout restart`. |
 
 ---
 
