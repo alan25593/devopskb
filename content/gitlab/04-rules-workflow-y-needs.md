@@ -121,6 +121,41 @@ test_back:
 
 ---
 
+## Detalles de `needs` y Variables en `rules` que Muerden
+
+### `needs` con `optional: true`
+
+Si un job declara `needs: [build]` y en ese pipeline el job `build` no existe (porque sus `rules` lo excluyeron), el pipeline **no se crea** y da error de YAML. Con `optional: true`, la dependencia se respeta cuando el job está y se ignora cuando no:
+
+```yaml
+deploy:
+  needs:
+    - job: build
+      optional: true     # en un pipeline de "solo deploy", build no existe y está bien
+```
+
+### `needs` no expande variables
+
+`needs: ["build:$COMPONENTE"]` **no funciona**: GitLab arma el grafo antes de resolver variables. Los nombres en `needs` tienen que ser literales. Si tenés un job por componente, cada uno declara su `needs` escrito a mano (o se genera el YAML con un *child pipeline*).
+
+### Un deploy manual que queda gris
+
+Si el build es manual (`when: manual`) y el deploy lo necesita, el deploy aparece como **skipped** (gris) hasta que alguien corra el build. Si en un push no cambió nada de ese componente, es mejor que ni el build ni el deploy aparezcan (`rules: changes:` sin fallback manual) y dejar el lanzamiento manual para **Run pipeline**.
+
+### Variables del pipeline vs variables del job
+
+Una variable pasada por *Run pipeline* o por API **pisa** la que el job define en su `variables:`. Si el pipeline usa `STACK` para elegir qué desplegar y los jobs también usan `STACK` internamente, todos los jobs terminan con el mismo valor. Usá nombres distintos (por ejemplo `STACKS` para la selección y `STACK` dentro del job).
+
+### `web` y `api` son fuentes distintas
+
+Un pipeline lanzado desde la UI tiene `CI_PIPELINE_SOURCE == "web"`; uno creado por la API, `"api"`. Para que una regla de lanzamiento manual cubra ambos:
+
+```yaml
+    - if: $CI_PIPELINE_SOURCE =~ /^(web|api)$/
+```
+
+---
+
 ## Si Venís de Jenkins
 
 | En Jenkins | En GitLab |

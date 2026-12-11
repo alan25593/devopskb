@@ -2,7 +2,7 @@
 title: "Variables y Secretos en GitLab CI: Predefinidas y Vault"
 category: "gitlab"
 tags: ["gitlab-ci", "variables", "secretos", "vault", "seguridad", "oidc"]
-keywords: ["variables gitlab ci", "ci predefinidas gitlab", "masked variables gitlab", "protected variables gitlab", "secrets vault gitlab", "id_tokens oidc gitlab", "variables grupo proyecto gitlab"]
+keywords: ["variable protegida vacia gitlab", "environment scope variables gitlab", "expand variable reference gitlab", "variables gitlab ci", "ci predefinidas gitlab", "masked variables gitlab", "protected variables gitlab", "secrets vault gitlab", "id_tokens oidc gitlab", "variables grupo proyecto gitlab"]
 description: "Aprende a gestionar variables de entorno, secretos enmascarados, variables protegidas, integración OIDC con HashiCorp Vault y buenas prácticas de seguridad."
 ---
 
@@ -57,7 +57,73 @@ GitLab oculta automáticamente el valor de la variable en la consola de logs del
 > **Ojo:** Para poder ser enmascarada, la variable debe cumplir con un formato específico (mínimo 8 caracteres, sin espacios ni caracteres de escape complejos como nuevas líneas).
 
 ### 3. File type (`File`)
-En lugar de exportar el valor como una variable de texto plana en el shell, GitLab escribe el contenido en un archivo temporal en disco y setea la variable con la ruta absoluta a dicho archivo (ej: `$KUBECONFIG` $ightarrow$ `/builds/grupo/repo.tmp/KUBECONFIG`).
+En lugar de exportar el valor como una variable de texto plana en el shell, GitLab escribe el contenido en un archivo temporal en disco y setea la variable con la ruta absoluta a dicho archivo (ej: `$KUBECONFIG` → `/builds/grupo/repo.tmp/KUBECONFIG`).
+
+---
+
+## Cuándo una Variable Llega (y Cuándo No)
+
+Que una variable esté cargada en la UI no significa que llegue a todos los jobs. GitLab filtra por tres cosas, y cualquiera de ellas la deja afuera **sin error**: el job simplemente la ve vacía.
+
+### 1. Protected: se decide al crear el pipeline
+
+Una variable *Protected* solo llega a pipelines de **refs protegidas** (ramas o tags) del mismo proyecto. El detalle que más confunde: GitLab marca el pipeline como protegido o no **en el momento en que lo crea**, y esa marca no cambia después.
+
+| Secuencia | Resultado |
+|---|---|
+| Crear la rama → push → proteger la rama → **Retry** del job | ❌ Vacía. El Retry reusa el pipeline viejo, que nació "no protegido". |
+| Crear la rama → proteger → push | ✅ Llega. |
+| Rama ya pusheada → proteger → **Run pipeline** (o un push nuevo, aunque sea `git commit --allow-empty`) | ✅ Llega. El pipeline nuevo nace protegido. |
+
+Lo mismo al revés: si se desprotege una rama, los pipelines creados antes siguen pudiendo recibir los secretos.
+
+Otros dos casos donde una variable protected **no** llega aunque la rama esté protegida:
+
+- **Pipelines de merge request** (`refs/merge-requests/<iid>/head`): no se consideran refs protegidas.
+- **Forks**: los pipelines de un fork nunca reciben las variables protegidas del proyecto padre.
+
+> **Buena práctica:** no protejas ramas de feature solo para que les lleguen secretos. Cada rama protegida es una rama más que puede leer la contraseña. Que solo la rama de integración (y los tags de release) despliegue y reciba secretos, y que las ramas de feature compilen y testeen sin ellos.
+
+### 2. Environment scope: solo para jobs con ese `environment:`
+
+Una variable con scope `production` (o `testing/*`) solo se inyecta en jobs que declaran un `environment:` que coincida. Un job **sin** `environment:` recibe únicamente las variables con scope `*`.
+
+```yaml
+leer-config-testing:
+  environment:
+    name: testing
+    action: prepare     # recibe las variables del entorno, pero NO registra un deploy
+  script:
+    - ./generar-config.sh
+```
+
+`action: prepare` es la forma correcta para jobs que necesitan las variables del entorno pero no despliegan (generar config, leer secretos, migraciones previas): no ensucia el historial de deploys del environment.
+
+> **Ojo:** un environment puede venir de otro archivo incluido. Si dos archivos definen un job con el mismo nombre, GitLab los fusiona, y el `environment:` puede estar en el otro. Para ver el YAML final: **Build > Pipeline editor > Full configuration**.
+
+### 3. Variables que se pisan
+
+- Si la misma clave existe en el grupo y en el proyecto, gana el proyecto, **aunque esté vacía**.
+- Una variable pasada en *Run pipeline* o por API pisa la del `variables:` del job. Por eso una variable de "selección" del pipeline no debería llamarse igual que una variable interna de los jobs.
+- **Expand variable reference** (activo por defecto): GitLab interpreta los `$` del valor como referencias a otras variables. Una contraseña como `ab$cd9` llega como `ab9`. Para secretos, desmarcá esa opción (o `raw: true` por API).
+
+### Diagnosticar sin mostrar el secreto
+
+Un `echo $SECRETO` muestra `[MASKED]` si llegó, pero una línea en blanco no dice si la variable falta o si está vacía. Mejor imprimir **si existe** y **su largo**:
+
+```yaml
+  script:
+    - echo "rama=$CI_COMMIT_REF_NAME protegida=$CI_COMMIT_REF_PROTECTED environment=${CI_ENVIRONMENT_NAME:-ninguno}"
+    - echo "existe=${MI_SECRETO+si} con_valor=${MI_SECRETO:+si} largo=${#MI_SECRETO}"
+```
+
+| Salida | Significa |
+|---|---|
+| `existe=` (vacío) | GitLab no la pasó: rama no protegida, pipeline creado antes de proteger, o scope que no coincide con el environment del job. |
+| `existe=si con_valor=` | Llegó, pero vacía: otra variable con el mismo nombre la pisa, o se cargó vacía. |
+| `existe=si con_valor=si largo=N` | Llegó bien: el problema está en cómo se usa. |
+
+> En bash, `$VAR` y `${VAR}` son lo mismo; las llaves hacen falta para los operadores (`${VAR:-x}`, `${VAR+si}`, `${#VAR}`) o con texto pegado (`${ENTORNO}_config`). En runners de **PowerShell**, las variables de GitLab se leen con `$env:VAR`: `${VAR}` es una variable de PowerShell y da vacía.
 
 ---
 
