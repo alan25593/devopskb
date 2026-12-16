@@ -19,6 +19,7 @@ Esta documentación está organizada en las siguientes secciones:
 - [CIs Custom](./ci-custom.md)
 - [Validación de Permisos sobre Campos](./validacion-permisos-usuario-campos.md)
 - [Gestión de Objetos iSeries](./gestion-objetos-iseries.md)
+- [Sumar un servidor nuevo a un despliegue](./alta-servidor-despliegue.md)
 - [Troubleshooting](./troubleshooting.md)
 
 Además, en el directorio `ejemplos/` se encuentran scripts listos para ser utilizados.
